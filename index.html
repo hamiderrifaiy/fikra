@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فكرة — مولّد عناوين ووصف ووسوم ليوتيوب</title>
+<meta name="description" content="أداة عربية تعمل داخل المتصفح تحوّل فكرة الفيديو إلى عناوين مقترحة ووصف منظّم ووسوم جاهزة ليوتيوب. بدون خدمات خارجية وبدون تتبّع.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c2185b'/%3E%3Ctext x='32' y='45' font-size='38' font-family='sans-serif' fill='%23fff' text-anchor='middle'%3E%D9%81%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-ar="تجاوز إلى المحتوى" data-en="Skip to content"></a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">ف</span>
+      <div class="brand-text">
+        <h1 data-ar="فكرة" data-en="Fikra"></h1>
+        <p class="tagline" data-ar="من فكرة الفيديو إلى عنوان ووصف ووسوم جاهزة" data-en="From a video idea to a ready title, description and tags"></p>
+      </div>
+    </div>
+    <button id="lang-toggle" class="ghost" type="button" lang="en">EN</button>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+
+  <section class="panel" aria-labelledby="idea-label">
+    <div class="field">
+      <label id="idea-label" for="idea" data-ar="فكرة الفيديو" data-en="Video idea"></label>
+      <textarea id="idea" rows="3" maxlength="300" data-ar-ph="مثال: أفضل إعدادات اللعب في ماينكرافت للمبتدئين" data-en-ph="Example: the best Minecraft settings for beginners"></textarea>
+      <p class="error" id="idea-error" role="alert" hidden data-ar="اكتب فكرة الفيديو أولًا." data-en="Write your video idea first."></p>
+    </div>
+
+    <div class="grid-2">
+      <div class="field">
+        <label for="category" data-ar="نوع المحتوى" data-en="Content type"></label>
+        <select id="category">
+          <option value="gaming" data-ar="ألعاب" data-en="Gaming"></option>
+          <option value="education" data-ar="تعليمي" data-en="Educational"></option>
+          <option value="tech" data-ar="تقني" data-en="Tech"></option>
+          <option value="general" data-ar="عام" data-en="General"></option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="keywords" data-ar="كلمات مفتاحية (اختياري)" data-en="Keywords (optional)"></label>
+        <input id="keywords" type="text" maxlength="200" data-ar-ph="ماينكرافت، إعدادات، مبتدئين" data-en-ph="minecraft, settings, beginners">
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="generate" class="primary" type="button" data-ar="أنشئ النتائج" data-en="Generate"></button>
+      <button id="regenerate" class="secondary" type="button" data-ar="اقتراحات أخرى" data-en="More variants" disabled></button>
+      <button id="reset" class="ghost" type="button" data-ar="تفريغ" data-en="Clear"></button>
+    </div>
+
+    <p class="hint" data-ar="كل شيء يعمل داخل متصفحك: لا حساب، لا خادم، لا تتبّع. النتائج مبنية من قوالب نصية محلية، وليست من نموذج ذكاء اصطناعي." data-en="Everything runs in your browser: no account, no server, no tracking. Results come from local text templates, not from an AI model."></p>
+  </section>
+
+  <section id="results" class="results" hidden aria-live="polite">
+
+    <article class="card">
+      <div class="card-head">
+        <h2 data-ar="عناوين مقترحة" data-en="Suggested titles"></h2>
+        <span class="badge" id="titles-count"></span>
+      </div>
+      <p class="card-note" data-ar="الحد الأقصى لعنوان يوتيوب 100 حرف. عدّل أي عنوان ليناسب أسلوبك." data-en="YouTube titles max out at 100 characters. Edit any of them to match your voice."></p>
+      <ol class="title-list" id="titles-list"></ol>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2 data-ar="الوصف" data-en="Description"></h2>
+        <button class="copy small" type="button" data-copy="desc" data-ar="نسخ الوصف" data-en="Copy description"></button>
+      </div>
+      <textarea id="desc-output" class="output" rows="16" readonly spellcheck="false"></textarea>
+      <p class="counter" id="desc-counter"></p>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2 data-ar="الوسوم" data-en="Tags"></h2>
+        <button class="copy small" type="button" data-copy="tags" data-ar="نسخ الوسوم" data-en="Copy tags"></button>
+      </div>
+      <textarea id="tags-output" class="output" rows="4" readonly spellcheck="false"></textarea>
+      <p class="counter" id="tags-counter"></p>
+      <p class="card-note" data-ar="حدّ الوسوم في يوتيوب 500 حرف إجمالًا، وتُقصّ الأداة القائمة تلقائيًا عند هذا الحد." data-en="YouTube allows 500 characters of tags in total; the tool trims the list to that limit."></p>
+    </article>
+
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p data-ar="أداة مفتوحة المصدر برخصة MIT. بدون مفاتيح API، بدون تحليلات، بدون كوكيز." data-en="Open source under the MIT license. No API keys, no analytics, no cookies."></p>
+    <p><a href="https://github.com/Hamiderrifaiy/fikra" rel="noopener" data-ar="الكود على GitHub" data-en="Source on GitHub"></a></p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
