@@ -7,7 +7,10 @@
 
   var LIMITS = { title: 100, description: 5000, tags: 500 };
   var YEAR = new Date().getFullYear();
-  var STORAGE_KEY = 'fikra:last-input:v1';
+  var STORAGE_KEY = 'fikra:last-input:v2';
+  var LANG_KEY_STORE = 'fikra:lang';
+  var SAVED_KEY = 'fikra:saved:v2';
+  var MAX_SAVED = 8;
 
   /* ---------- أدوات نصية ---------- */
 
@@ -39,6 +42,20 @@
       if (w.length < 3 && !/[0-9]/.test(w)) continue;
       if (STOP[w]) continue;
       if (out.indexOf(w) === -1) out.push(w);
+    }
+    return out;
+  }
+
+  // كلمتان متجاورتان في الفكرة نفسها، مع تجاهل كلمات الوصل
+  function bigrams(text) {
+    var words = normalize(text).toLowerCase().split(SPLIT);
+    var out = [];
+    for (var i = 0; i < words.length - 1; i++) {
+      var a = words[i].replace(/^[#@]+/, '');
+      var b = words[i + 1].replace(/^[#@]+/, '');
+      if (!a || !b || a.length < 3 || b.length < 3) continue;
+      if (STOP[a] || STOP[b]) continue;
+      out.push(a + ' ' + b);
     }
     return out;
   }
@@ -88,12 +105,95 @@
     return String(text || '').toLowerCase().split(SPLIT).filter(function (w) { return !!w; });
   }
 
+  function trimWords(text, max) {
+    var words = normalize(text).split(' ');
+    if (words.length <= max) return normalize(text);
+    return words.slice(0, max).join(' ');
+  }
+
   // شكل مختصر من فكرة الفيديو للقوالب التي تضعها في وسط الجملة
   function shortTopic(idea) {
     var words = normalize(idea).split(' ');
     if (words.length <= 7) return normalize(idea);
     var cut = words.slice(0, 7).join(' ');
     return cut.replace(/[\s]+(في|من|على|عن|مع|إلى|الى|و|and|with|of|to|in|on)$/i, '');
+  }
+
+  function t(ar, en) { return state.lang === 'ar' ? ar : en; }
+
+  /* ---------- الوقت والفصول ---------- */
+
+  var AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+  function toLatinDigits(text) {
+    return String(text || '').replace(/[٠-٩]/g, function (d) {
+      var i = AR_DIGITS.indexOf(d);
+      return i === -1 ? d : String(i);
+    });
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  // يقبل «٨:٤٥» أو «8:45» أو «12» (دقائق) أو «1:02:30»، ويعيد الثواني أو صفرًا
+  function parseLength(raw) {
+    var s = toLatinDigits(normalize(raw)).replace(/[^0-9:.,]/g, '');
+    if (!s) return 0;
+    var parts = s.split(':');
+    if (parts.length > 3) return 0;
+    var total = 0;
+    var mult = 1;
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var n = parseFloat(parts[i].replace(',', '.'));
+      if (!isFinite(n) || n < 0) return 0;
+      total += n * mult;
+      mult *= 60;
+    }
+    total = Math.round(total);
+    if (total < 30 || total > 12 * 3600) return 0;
+    return total;
+  }
+
+  // صيغة يوتيوب للفصول: mm:ss، أو h:mm:ss عند تجاوز الساعة
+  function fmtTime(sec) {
+    var s = Math.max(0, Math.round(sec));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var r = s % 60;
+    if (h > 0) return h + ':' + pad2(m) + ':' + pad2(r);
+    return pad2(m) + ':' + pad2(r);
+  }
+
+  // يوزّع علامات الفصول على مدة الفيديو: مقدمة قصيرة ثم توزيع متقارب
+  function chapterPlan(totalSec, lang, topic) {
+    var labels = CHAPTER_LABELS[lang] || CHAPTER_LABELS.ar;
+    var list = [];
+    if (!totalSec) {
+      var fallback = [0, 45, 150, 300, 450];
+      for (var f = 0; f < fallback.length; f++) {
+        list.push({
+          seconds: fallback[f],
+          time: fmtTime(fallback[f]),
+          label: f === 1 ? trimWords(topic || labels[1], 5) : labels[f]
+        });
+      }
+      return { list: list, estimated: true };
+    }
+    var count = totalSec < 90 ? 3 : 5;
+    var weights = count === 3 ? [0, 0.2, 0.6] : [0, 0.1, 0.32, 0.58, 0.82];
+    var index = count === 3 ? [0, 1, 4] : [0, 1, 2, 3, 4];
+    var prev = -30;
+    for (var i = 0; i < count; i++) {
+      var sec = Math.round((totalSec * weights[i]) / 5) * 5;
+      if (sec < prev + 15) sec = prev + 15;
+      if (sec > totalSec - 10) sec = Math.max(prev + 15, totalSec - 10);
+      prev = sec;
+      list.push({
+        seconds: sec,
+        time: fmtTime(sec),
+        label: i === 1 ? trimWords(topic || labels[index[i]], 5) : labels[index[i]]
+      });
+    }
+    return { list: list, estimated: false };
   }
 
   /* ---------- محتوى القوالب ---------- */
@@ -298,10 +398,60 @@
     en: ['Intro', 'The core idea', 'Practical steps', 'Mistakes to avoid', 'Recap and questions']
   };
 
-  var GENERIC_TAGS = {
-    ar: ['يوتيوب', 'عربي', 'محتوى عربي', 'شروحات بالعربي'],
-    en: ['youtube', 'arabic', 'how to', 'guide']
+  var CHAP_NOTE = {
+    estimate: {
+      ar: '(أمثلة فقط — أدخل مدة الفيديو في الأعلى لتوزيع الفصول عليها، ثم عدّل التوقيتات)',
+      en: '(examples only — enter the video length above to spread chapters across it, then adjust)'
+    },
+    spread: {
+      ar: '(توقيتات مقترحة موزّعة على مدة الفيديو، وليست مستخرجة من محتواه — عدّلها بعد المونتاج)',
+      en: '(suggested marks spread across your video length, not detected from its content — adjust after editing)'
+    }
   };
+
+  var THUMB_TEMPLATES = {
+    ar: ['أسرار {t}', '{t} من الصفر', 'أخطاء {t}', 'جربت {t}', '{t} للمبتدئين', 'كل شيء عن {t}'],
+    en: ['{t} from zero', '{t} secrets', '{t} mistakes', 'I tried {t}', 'the best {t}', 'everything about {t}']
+  };
+
+  var THUMB_CATEGORY = {
+    gaming: { ar: 'تحدي {t}', en: '{t} challenge' },
+    education: { ar: 'شرح {t}', en: '{t} explained' },
+    tech: { ar: 'مراجعة {t}', en: '{t} review' },
+    general: { ar: 'دليلك إلى {t}', en: 'all about {t}' }
+  };
+
+  // عبارات إنجليزية قصيرة جاهزة عندما تكون الفكرة عربية بلا كلمات إنجليزية
+  var THUMB_EN_STANDALONE = {
+    gaming: ['BEST SETTINGS', 'PRO TRICKS', 'NO HELP RUN', 'FULL GAMEPLAY'],
+    education: ['EXPLAINED SIMPLY', 'FROM ZERO', 'NO JARGON', 'FULL LESSON'],
+    tech: ['HONEST REVIEW', 'WORTH IT?', 'AFTER 30 DAYS', 'FULL TEST'],
+    general: ['THE FULL STORY', 'WHAT I LEARNED', 'START HERE', 'NO FLUFF']
+  };
+
+  // والعكس: عبارات عربية قصيرة عندما تكون الفكرة إنجليزية بلا كلمات عربية
+  var THUMB_AR_STANDALONE = {
+    gaming: ['أفضل الإعدادات', 'حيل احترافية', 'تحدي كامل', 'جولة كاملة'],
+    education: ['شرح مبسّط', 'من الصفر', 'بدون تعقيد', 'الدرس كامل'],
+    tech: ['مراجعة صريحة', 'هل يستحق؟', 'بعد شهر', 'تجربة كاملة'],
+    general: ['الحكاية كاملة', 'ما تعلمته', 'ابدأ من هنا', 'بدون حشو']
+  };
+
+  var TAG_STOP = ('أفضل أحسن احسن جديد best top new the').split(' ');
+
+  var CATEGORY_LABELS = {
+    ar: { gaming: 'ألعاب', education: 'تعليمي', tech: 'تقني', general: 'عام' },
+    en: { gaming: 'Gaming', education: 'Educational', tech: 'Tech', general: 'General' }
+  };
+
+  var NOISE_TAGS = ('يوتيوب youtube فيديو فيديوهات video videos محتوى عربي عربي arabic how to guide tutorial نصائح tips').split(' ');
+
+  var TAG_CLEAN;
+  try {
+    TAG_CLEAN = new RegExp('[^\\p{L}\\p{N} ]+', 'gu');
+  } catch (e) {
+    TAG_CLEAN = /[^0-9A-Za-z\u0600-\u06FF ]+/g;
+  }
 
   /* ---------- التوليد ---------- */
 
@@ -410,16 +560,12 @@
     }
     lines.push('');
 
-    var labels = CHAPTER_LABELS[lang];
-    var times = ['00:00', '00:45', '02:30', '05:00', '07:30'];
+    var plan = chapterPlan(ctx.lengthSec, lang, ctx.topic);
     lines.push(lang === 'ar' ? '⏱ الفصول:' : '⏱ Chapters:');
-    for (var c = 0; c < labels.length; c++) {
-      var label = c === 1 ? ctx.idea : fillTemplate(labels[c], ctx);
-      lines.push(times[c] + ' ' + label);
+    for (var c = 0; c < plan.list.length; c++) {
+      lines.push(plan.list[c].time + ' ' + plan.list[c].label);
     }
-    lines.push(lang === 'ar'
-      ? '(عدّل التوقيتات حسب فيديوك — هذه أمثلة فقط)'
-      : '(adjust the timestamps to match your video — these are placeholders)');
+    lines.push(plan.estimated ? CHAP_NOTE.estimate[lang] : CHAP_NOTE.spread[lang]);
     lines.push('');
 
     lines.push(fillTemplate(catText.cta, ctx));
@@ -430,36 +576,47 @@
     return text.length > LIMITS.description ? text.slice(0, LIMITS.description) : text;
   }
 
+  function normTagKey(text) {
+    var s = String(text || '').toLowerCase();
+    s = s.replace(/[\u064B-\u0652\u0670\u0640]/g, '');
+    s = s.replace(/[أإآٱ]/g, 'ا').replace(/[ىي]/g, 'ي').replace(/ة/g, 'ه');
+    s = s.replace(TAG_CLEAN, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  // وسوم: كلمات المستخدم ثم وسوم موضوعية من الفكرة ثم وسوم النوع، بدون تكرار أو حشو
   function buildTags(ctx) {
     var cat = CATEGORIES[ctx.category] || CATEGORIES.general;
+    var catTags = (cat[ctx.lang] || cat.ar).tags;
+    var noise = {};
+    for (var n = 0; n < NOISE_TAGS.length; n++) noise[normTagKey(NOISE_TAGS[n])] = 1;
+    var stop = {};
+    for (var s = 0; s < TAG_STOP.length; s++) stop[normTagKey(TAG_STOP[s])] = 1;
+
     var candidates = [];
 
-    // الكلمات المفتاحية كما كتبها المستخدم أولًا
-    var userWords = normalize(ctx.rawKeywords).split(/[,،\n]+/);
+    var userWords = normalize(ctx.rawKeywords).split(/[,،\n;]+/);
     for (var u = 0; u < userWords.length; u++) {
       var w = normalize(userWords[u]);
       if (w) candidates.push(w);
     }
 
-    // كلمات مستخرجة من فكرة الفيديو
     var ideaWords = tokenize(ctx.idea);
-    for (var k = 0; k < ideaWords.length && k < 6; k++) {
-      candidates.push(ideaWords[k]);
-    }
+    var pairs = bigrams(ctx.idea);
+    for (var b = 0; b < pairs.length && b < 4; b++) candidates.push(pairs[b]);
+    for (var k = 0; k < ideaWords.length && k < 8; k++) candidates.push(ideaWords[k]);
 
-    if (ctx.idea.length <= 40) candidates.push(ctx.idea);
-
-    var catTags = (cat[ctx.lang] || cat.ar).tags.concat(GENERIC_TAGS.ar, GENERIC_TAGS.en);
-    for (var t = 0; t < catTags.length; t++) candidates.push(catTags[t]);
+    for (var c = 0; c < catTags.length; c++) candidates.push(catTags[c]);
 
     var seen = {};
     var tags = [];
     var total = 0;
     for (var i = 0; i < candidates.length; i++) {
-      var tag = candidates[i].replace(/["<>]/g, '').replace(/\s+/g, ' ').trim();
-      if (!tag) continue;
-      var key = tag.toLowerCase();
-      if (seen[key]) continue;
+      var tag = normalize(String(candidates[i]).replace(/["'<>|]/g, ' ').replace(TAG_CLEAN, ' '));
+      if (!tag || tag.length < 2 || tag.length > 45) continue;
+      var key = normTagKey(tag);
+      if (!key || seen[key] || noise[key]) continue;
+      if (key.indexOf(' ') === -1 && stop[key]) continue;
       var addition = (tags.length ? 2 : 0) + tag.length;
       if (total + addition > LIMITS.tags) continue;
       seen[key] = 1;
@@ -467,7 +624,123 @@
       total += addition;
     }
 
-    return { list: tags, text: tags.join(', ') };
+    var text = tags.join(', ');
+    return { list: tags, text: text, chars: text.length, remaining: LIMITS.tags - text.length };
+  }
+
+  /* ---------- نصوص الصورة المصغرة ---------- */
+
+  // يرتب كلمات الفكرة: الكلمات غير المسبوقة بأداة تعريف أولًا، والأطول أولًا
+  function thumbTopics(ctx) {
+    var words = tokenize(ctx.rawKeywords).concat(tokenize(ctx.idea));
+    var seen = {};
+    var clean = [];
+    var plain = [];
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      if (seen[w]) continue;
+      seen[w] = 1;
+      if (/^(ال|لل|بال|كال|وال)/.test(w) && w.length > 3) plain.push(w);
+      else clean.push(w);
+    }
+    var byLength = function (a, b) { return b.length - a.length; };
+    return clean.sort(byLength).concat(plain.sort(byLength));
+  }
+
+  function fillThumbList(templates, topics, lang) {
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < templates.length && out.length < 4; i++) {
+      var tpl = templates[i];
+      var fixedWords = plainWords(tpl.replace(/\{t\}/g, ''));
+      var tplWords = {};
+      for (var f = 0; f < fixedWords.length; f++) tplWords[fixedWords[f]] = 1;
+      if (4 - fixedWords.length < 1) continue;
+      var topic = '';
+      if (tpl.indexOf('{t}') !== -1) {
+        for (var k = 0; k < topics.length; k++) {
+          if (!tplWords[topics[k]]) { topic = topics[k]; break; }
+        }
+        if (!topic) continue;
+      }
+      var text = normalize(tpl.replace(/\{t\}/g, topic)).replace(/\s+([،,.!؟?])/g, '$1');
+      if (lang === 'en') text = capitalize(text);
+      var key = text.toLowerCase();
+      if (!text || seen[key]) continue;
+      seen[key] = 1;
+      out.push(text);
+    }
+    return out;
+  }
+
+  function buildThumbnails(ctx) {
+    var cat = THUMB_CATEGORY[ctx.category] ? ctx.category : 'general';
+    var words = thumbTopics(ctx);
+    var arTopics = words.filter(function (w) { return /[\u0600-\u06FF]/.test(w); }).slice(0, 4);
+    var latin = words.filter(function (w) { return /^[a-z0-9]+$/i.test(w); }).slice(0, 4);
+    var out = { ar: [], en: [] };
+
+    out.ar = arTopics.length
+      ? fillThumbList([THUMB_CATEGORY[cat].ar].concat(shuffle(THUMB_TEMPLATES.ar, ctx.rng)), arTopics, 'ar')
+      : shuffle(THUMB_AR_STANDALONE[cat].slice(), ctx.rng).slice(0, 4);
+
+    out.en = latin.length
+      ? fillThumbList([THUMB_CATEGORY[cat].en].concat(shuffle(THUMB_TEMPLATES.en, ctx.rng)), latin, 'en')
+      : shuffle(THUMB_EN_STANDALONE[cat].slice(), ctx.rng).slice(0, 4);
+
+    return out;
+  }
+
+  /* ---------- التصدير ---------- */
+
+  function buildExport(ctx, res) {
+    var ar = ctx.lang === 'ar';
+    var catLabel = (CATEGORY_LABELS[ctx.lang] || CATEGORY_LABELS.ar)[ctx.category] || ctx.category;
+    var lines = [];
+    lines.push(ar ? '# نتيجة فكرة' : '# Fikra result');
+    lines.push('');
+    lines.push((ar ? '**الفكرة:** ' : '**Idea:** ') + ctx.idea);
+    lines.push((ar ? '**نوع المحتوى:** ' : '**Content type:** ') + catLabel);
+    lines.push((ar ? '**مدة الفيديو:** ' : '**Video length:** ') + (ctx.lengthSec ? fmtTime(ctx.lengthSec) : (ar ? 'غير محددة' : 'not set')));
+    lines.push((ar ? '**التاريخ:** ' : '**Date:** ') + new Date().toISOString().slice(0, 10));
+    lines.push('');
+
+    lines.push(ar ? '## العناوين المقترحة' : '## Suggested titles');
+    lines.push('');
+    for (var i = 0; i < res.titles.length; i++) {
+      lines.push((i + 1) + '. ' + res.titles[i]);
+    }
+    lines.push('');
+
+    lines.push(ar ? '## الوصف' : '## Description');
+    lines.push('');
+    lines.push('```');
+    lines.push(res.description);
+    lines.push('```');
+    lines.push('');
+
+    lines.push(ar ? '## الفصول (اقتراحات قابلة للتعديل)' : '## Chapters (suggestions to adjust)');
+    lines.push('');
+    for (var c = 0; c < res.chapters.list.length; c++) {
+      lines.push(res.chapters.list[c].time + ' ' + res.chapters.list[c].label);
+    }
+    lines.push('');
+
+    lines.push(ar ? '## نصوص الصورة المصغرة' : '## Thumbnail text');
+    lines.push('');
+    lines.push((ar ? '**عربي:** ' : '**Arabic:** ') + res.thumbs.ar.join(' · '));
+    lines.push((ar ? '**إنجليزي:** ' : '**English:** ') + res.thumbs.en.join(' · '));
+    lines.push('');
+
+    lines.push((ar ? '## الوسوم (' : '## Tags (') + res.tags.chars + ' / ' + LIMITS.tags + (ar ? ' حرفًا)' : ' characters)'));
+    lines.push('');
+    lines.push(res.tags.text);
+    lines.push('');
+    lines.push('---');
+    lines.push(ar
+      ? 'أُنشئت هذه النتيجة بأداة فكرة: قوالب نصية محلية داخل المتصفح، بدون خادم وبدون تتبّع. عدّل النصوص قبل النشر.'
+      : 'Generated with Fikra: local text templates running in the browser, no server and no tracking. Edit the text before publishing.');
+    return lines.join('\n');
   }
 
   /* ---------- الواجهة ---------- */
@@ -476,14 +749,16 @@
   var state = {
     lang: 'ar',
     seed: 0,
-    last: null
+    last: null,
+    result: null,
+    exportText: ''
   };
 
   function $(id) { return document.getElementById(id); }
 
   function detectLang() {
     var stored = null;
-    try { stored = localStorage.getItem('fikra:lang'); } catch (e) {}
+    try { stored = localStorage.getItem(LANG_KEY_STORE); } catch (e) {}
     return stored === 'en' ? 'en' : 'ar';
   }
 
@@ -510,7 +785,9 @@
       ? 'فكرة — مولّد عناوين ووصف ووسوم ليوتيوب'
       : 'Fikra — YouTube title, description and tag generator';
 
-    try { localStorage.setItem('fikra:lang', state.lang); } catch (e) {}
+    try { localStorage.setItem(LANG_KEY_STORE, state.lang); } catch (e) {}
+
+    renderSaved();
 
     if (!skipRender && state.last) render();
   }
@@ -556,6 +833,183 @@
     document.body.removeChild(ta);
   }
 
+  /* ---------- الأفكار المحفوظة (تخزين محلي فقط) ---------- */
+
+  function readSaved() {
+    var raw = null;
+    try { raw = localStorage.getItem(SAVED_KEY); } catch (e) { return []; }
+    if (!raw) return [];
+    try {
+      var data = JSON.parse(raw);
+      if (!Array.isArray(data)) return [];
+      return data.filter(function (x) { return x && typeof x.idea === 'string' && x.idea; });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeSaved(list) {
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, MAX_SAVED))); } catch (e) {}
+  }
+
+  function categoryLabel(value) {
+    return (CATEGORY_LABELS[state.lang] || CATEGORY_LABELS.ar)[value] || value;
+  }
+
+  function formatDate(ts) {
+    try {
+      return new Date(ts).toLocaleDateString(
+        state.lang === 'ar' ? 'ar-MA-u-nu-latn' : 'en-GB',
+        { day: 'numeric', month: 'short' }
+      );
+    } catch (e) {
+      return new Date(ts).toISOString().slice(0, 10);
+    }
+  }
+
+  function saveCurrentIdea() {
+    var idea = normalize(els.idea.value);
+    if (!idea) return;
+    var list = readSaved();
+    var entry = {
+      id: 'i' + Date.now().toString(36),
+      ts: Date.now(),
+      idea: idea,
+      keywords: normalize(els.keywords.value),
+      category: els.category.value,
+      length: normalize(els.length.value),
+      lang: state.lang,
+      seed: state.seed,
+      bump: bump
+    };
+    for (var i = 0; i < list.length; i++) {
+      if (normalize(list[i].idea) === idea && list[i].category === entry.category) {
+        if (list[i].id) entry.id = list[i].id;
+        list.splice(i, 1);
+        break;
+      }
+    }
+    list.unshift(entry);
+    writeSaved(list);
+    renderSaved();
+  }
+
+  function restoreIdea(item) {
+    els.idea.value = item.idea || '';
+    els.keywords.value = item.keywords || '';
+    els.length.value = item.length || '';
+    if (item.category && CATEGORIES[item.category]) els.category.value = item.category;
+    if (item.lang === 'en' || item.lang === 'ar') applyLang(item.lang, true);
+    state.seed = item.seed || 0;
+    bump = item.bump || 0;
+    state.last = { idea: item.idea };
+    render();
+    saveInputs();
+    if (typeof els.results.scrollIntoView === 'function') {
+      els.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  function deleteIdea(id) {
+    writeSaved(readSaved().filter(function (item) { return item.id !== id; }));
+    renderSaved();
+  }
+
+  function clearSaved() {
+    writeSaved([]);
+    renderSaved();
+  }
+
+  function renderSaved() {
+    if (!els.savedList) return;
+    var list = readSaved();
+    els.savedList.innerHTML = '';
+    els.savedEmpty.hidden = list.length > 0;
+    els.savedClear.disabled = list.length === 0;
+    for (var i = 0; i < list.length; i++) {
+      (function (item) {
+        var li = document.createElement('li');
+        li.className = 'saved-item';
+
+        var text = document.createElement('div');
+        text.className = 'saved-text';
+        var idea = document.createElement('span');
+        idea.className = 'saved-idea';
+        idea.textContent = item.idea;
+        var meta = document.createElement('span');
+        meta.className = 'saved-meta';
+        meta.textContent = formatDate(item.ts) + ' · ' + categoryLabel(item.category) + (item.length ? ' · ' + item.length : '');
+        text.appendChild(idea);
+        text.appendChild(meta);
+
+        var actions = document.createElement('div');
+        actions.className = 'saved-actions';
+
+        var load = document.createElement('button');
+        load.type = 'button';
+        load.className = 'copy small';
+        load.textContent = t('استرجاع', 'Restore');
+        load.addEventListener('click', function () { restoreIdea(item); });
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'copy small danger';
+        del.textContent = t('حذف', 'Delete');
+        del.addEventListener('click', function () { deleteIdea(item.id); });
+
+        actions.appendChild(load);
+        actions.appendChild(del);
+        li.appendChild(text);
+        li.appendChild(actions);
+        els.savedList.appendChild(li);
+      })(list[i]);
+    }
+  }
+
+  /* ---------- التحميل والتصدير ---------- */
+
+  function exportFilename() {
+    var d = new Date();
+    return 'fikra-' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.md';
+  }
+
+  function downloadText(filename, text) {
+    try {
+      var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) {
+      copyText(text, null);
+    }
+  }
+
+  function renderThumbList(el, items) {
+    el.innerHTML = '';
+    for (var i = 0; i < items.length; i++) {
+      (function (text) {
+        var li = document.createElement('li');
+        var span = document.createElement('span');
+        span.className = 'thumb-text';
+        span.textContent = text;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy';
+        btn.textContent = t('نسخ', 'Copy');
+        btn.addEventListener('click', function () { copyText(text, btn); });
+        li.appendChild(span);
+        li.appendChild(btn);
+        el.appendChild(li);
+      })(items[i]);
+    }
+  }
+
   function buildContext(seed) {
     var idea = normalize(els.idea.value);
     var rawKeywords = normalize(els.keywords.value);
@@ -569,6 +1023,7 @@
       k2: words[1] || '',
       number: [3, 5, 7, 10][seed % 4],
       category: els.category.value,
+      lengthSec: parseLength(els.length.value),
       lang: state.lang,
       rng: makeRng(seed)
     };
@@ -619,8 +1074,44 @@
     // الوسوم
     var tags = buildTags(ctx);
     els.tagsOutput.value = tags.text;
-    els.tagsCounter.textContent = (state.lang === 'ar' ? 'عدد الأحرف: ' : 'Characters: ') + tags.text.length + ' / ' + LIMITS.tags + ' — ' + tags.list.length + (state.lang === 'ar' ? ' وسمًا' : ' tags');
-    els.tagsCounter.className = 'counter' + (tags.text.length > LIMITS.tags ? ' over' : '');
+    els.tagsCounter.textContent = t(
+      'عدد الأحرف: ' + tags.chars + ' / ' + LIMITS.tags + ' — ' + tags.list.length + ' وسمًا، والمتبقي ' + tags.remaining + ' حرفًا',
+      'Characters: ' + tags.chars + ' / ' + LIMITS.tags + ' — ' + tags.list.length + ' tags, ' + tags.remaining + ' left'
+    );
+    els.tagsCounter.className = 'counter' + (tags.chars > LIMITS.tags ? ' over' : '');
+
+    // الفصول
+    var chapters = chapterPlan(ctx.lengthSec, state.lang, ctx.topic);
+    els.chaptersList.innerHTML = '';
+    for (var ch = 0; ch < chapters.list.length; ch++) {
+      var chLi = document.createElement('li');
+      var chTime = document.createElement('span');
+      chTime.className = 'chapter-time';
+      chTime.textContent = chapters.list[ch].time;
+      var chLabel = document.createElement('span');
+      chLabel.className = 'chapter-label';
+      chLabel.textContent = chapters.list[ch].label;
+      chLi.appendChild(chTime);
+      chLi.appendChild(chLabel);
+      els.chaptersList.appendChild(chLi);
+    }
+    els.chaptersNote.textContent = chapters.estimated ? CHAP_NOTE.estimate[state.lang] : CHAP_NOTE.spread[state.lang];
+
+    // نصوص الصورة المصغرة
+    var thumbs = buildThumbnails(ctx);
+    renderThumbList(els.thumbAr, thumbs.ar);
+    renderThumbList(els.thumbEn, thumbs.en);
+    els.thumbCount.textContent = t(
+      (thumbs.ar.length + thumbs.en.length) + ' خيارًا',
+      (thumbs.ar.length + thumbs.en.length) + ' options'
+    );
+
+    state.result = { titles: titles, description: description, chapters: chapters, thumbs: thumbs, tags: tags };
+    state.exportText = buildExport(ctx, state.result);
+    els.exportInfo.textContent = t(
+      'حجم الملف: ' + state.exportText.length + ' حرفًا',
+      'File size: ' + state.exportText.length + ' characters'
+    );
 
     els.results.hidden = false;
     els.regenerate.disabled = false;
@@ -640,6 +1131,7 @@
 
     render();
     saveInputs();
+    saveCurrentIdea();
 
     if (!nextSeed && typeof els.results.scrollIntoView === 'function') {
       els.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -653,7 +1145,8 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         idea: els.idea.value,
         keywords: els.keywords.value,
-        category: els.category.value
+        category: els.category.value,
+        length: els.length.value
       }));
     } catch (e) {}
   }
@@ -667,6 +1160,7 @@
       if (data && typeof data.idea === 'string') {
         els.idea.value = data.idea;
         els.keywords.value = data.keywords || '';
+        els.length.value = data.length || '';
         if (data.category && CATEGORIES[data.category]) els.category.value = data.category;
       }
     } catch (e) {}
@@ -676,6 +1170,7 @@
     els.idea = $('idea');
     els.keywords = $('keywords');
     els.category = $('category');
+    els.length = $('length');
     els.generate = $('generate');
     els.regenerate = $('regenerate');
     els.reset = $('reset');
@@ -686,6 +1181,17 @@
     els.descCounter = $('desc-counter');
     els.tagsOutput = $('tags-output');
     els.tagsCounter = $('tags-counter');
+    els.chaptersList = $('chapters-list');
+    els.chaptersNote = $('chapters-note');
+    els.thumbAr = $('thumb-ar');
+    els.thumbEn = $('thumb-en');
+    els.thumbCount = $('thumb-count');
+    els.exportInfo = $('export-info');
+    els.download = $('download');
+    els.copyAll = $('copy-all');
+    els.savedList = $('saved-list');
+    els.savedEmpty = $('saved-empty');
+    els.savedClear = $('saved-clear');
     els.ideaError = $('idea-error');
     els.langToggle = $('lang-toggle');
 
@@ -705,9 +1211,12 @@
     els.reset.addEventListener('click', function () {
       els.idea.value = '';
       els.keywords.value = '';
+      els.length.value = '';
       els.results.hidden = true;
       els.regenerate.disabled = true;
       state.last = null;
+      state.result = null;
+      state.exportText = '';
       bump = 0;
       showError(false);
       saveInputs();
@@ -734,11 +1243,34 @@
       (function (btn) {
         btn.addEventListener('click', function () {
           var target = btn.getAttribute('data-copy');
-          var text = target === 'desc' ? els.descOutput.value : els.tagsOutput.value;
+          var text = '';
+          if (target === 'desc') {
+            text = els.descOutput.value;
+          } else if (target === 'tags') {
+            text = els.tagsOutput.value;
+          } else if (target === 'chapters' && state.result) {
+            text = state.result.chapters.list.map(function (ch) {
+              return ch.time + ' ' + ch.label;
+            }).join('\n');
+          }
           if (text) copyText(text, btn);
         });
       })(copyButtons[i]);
     }
+
+    els.download.addEventListener('click', function () {
+      if (state.exportText) downloadText(exportFilename(), state.exportText);
+    });
+
+    els.copyAll.addEventListener('click', function () {
+      if (state.exportText) copyText(state.exportText, els.copyAll);
+    });
+
+    els.savedClear.addEventListener('click', function () {
+      if (readSaved().length) clearSaved();
+    });
+
+    renderSaved();
   }
 
   if (document.readyState === 'loading') {

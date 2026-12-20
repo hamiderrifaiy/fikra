@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>فكرة — مولّد عناوين ووصف ووسوم ليوتيوب</title>
-<meta name="description" content="أداة عربية تعمل داخل المتصفح تحوّل فكرة الفيديو إلى عناوين مقترحة ووصف منظّم ووسوم جاهزة ليوتيوب. بدون خدمات خارجية وبدون تتبّع.">
+<meta name="description" content="أداة عربية تعمل داخل المتصفح تحوّل فكرة الفيديو إلى عناوين مقترحة ووصف منظّم وفصول ووسوم ونصوص صورة مصغرة. بدون خدمات خارجية وبدون تتبّع.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c2185b'/%3E%3Ctext x='32' y='45' font-size='38' font-family='sans-serif' fill='%23fff' text-anchor='middle'%3E%D9%81%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
@@ -34,7 +34,7 @@
       <p class="error" id="idea-error" role="alert" hidden data-ar="اكتب فكرة الفيديو أولًا." data-en="Write your video idea first."></p>
     </div>
 
-    <div class="grid-2">
+    <div class="grid-3">
       <div class="field">
         <label for="category" data-ar="نوع المحتوى" data-en="Content type"></label>
         <select id="category">
@@ -47,6 +47,11 @@
       <div class="field">
         <label for="keywords" data-ar="كلمات مفتاحية (اختياري)" data-en="Keywords (optional)"></label>
         <input id="keywords" type="text" maxlength="200" data-ar-ph="ماينكرافت، إعدادات، مبتدئين" data-en-ph="minecraft, settings, beginners">
+      </div>
+      <div class="field">
+        <label for="length" data-ar="مدة الفيديو (اختياري)" data-en="Video length (optional)"></label>
+        <input id="length" type="text" inputmode="numeric" maxlength="9" dir="ltr" data-ar-ph="10:30" data-en-ph="10:30">
+        <p class="field-hint" data-ar="اكتب المدة مثل 8:45 أو 12 لتوزيع الفصول عليها." data-en="Enter a length like 8:45 or 12 to spread chapters across it."></p>
       </div>
     </div>
 
@@ -81,14 +86,57 @@
 
     <article class="card">
       <div class="card-head">
+        <h2 data-ar="الفصول (اقتراحات)" data-en="Chapters (suggestions)"></h2>
+        <button class="copy small" type="button" data-copy="chapters" data-ar="نسخ الفصول" data-en="Copy chapters"></button>
+      </div>
+      <p class="card-note" id="chapters-note"></p>
+      <ol class="chapter-list" id="chapters-list"></ol>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2 data-ar="نصوص الصورة المصغرة" data-en="Thumbnail text"></h2>
+        <span class="badge" id="thumb-count"></span>
+      </div>
+      <p class="card-note" data-ar="نصوص قصيرة (كلمتان إلى أربع) مبنية من فكرتك. النصوص الإنجليزية تُبنى من كلماتك الإنجليزية إن وُجدت، وإلا فعبارات قصيرة جاهزة للصورة." data-en="Short options (two to four words) built from your idea. English ones use your English keywords when you have them, otherwise short ready-made phrases."></p>
+      <h3 class="mini-head" data-ar="بالعربية" data-en="In Arabic"></h3>
+      <ul class="thumb-list" id="thumb-ar"></ul>
+      <h3 class="mini-head" data-ar="بالإنجليزية" data-en="In English"></h3>
+      <ul class="thumb-list" id="thumb-en"></ul>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
         <h2 data-ar="الوسوم" data-en="Tags"></h2>
         <button class="copy small" type="button" data-copy="tags" data-ar="نسخ الوسوم" data-en="Copy tags"></button>
       </div>
       <textarea id="tags-output" class="output" rows="4" readonly spellcheck="false"></textarea>
       <p class="counter" id="tags-counter"></p>
-      <p class="card-note" data-ar="حدّ الوسوم في يوتيوب 500 حرف إجمالًا، وتُقصّ الأداة القائمة تلقائيًا عند هذا الحد." data-en="YouTube allows 500 characters of tags in total; the tool trims the list to that limit."></p>
+      <p class="card-note" data-ar="حدّ الوسوم في يوتيوب 500 حرف إجمالًا. الأداة تدمج كلماتك المفتاحية مع وسوم النوع والموضوع، تحذف التكرار والوسوم العامة، وتقصّ القائمة عند الحد." data-en="YouTube allows 500 characters of tags in total. The tool merges your keywords with category and topic tags, removes duplicates and generic filler, and trims to the limit."></p>
     </article>
 
+    <article class="card export-card">
+      <div class="card-head">
+        <h2 data-ar="تصدير النتيجة كاملة" data-en="Export the whole result"></h2>
+      </div>
+      <p class="card-note" data-ar="ملف واحد فيه العناوين والوصف والفصول ونصوص الصورة والوسوم — جاهز للحفظ أو للمشاركة مع محرّرك." data-en="One file with the titles, description, chapters, thumbnail text and tags — ready to save or share with your editor."></p>
+      <div class="actions">
+        <button id="download" class="primary" type="button" data-ar="تحميل ملف Markdown" data-en="Download Markdown file"></button>
+        <button id="copy-all" class="secondary" type="button" data-ar="نسخ كل شيء" data-en="Copy everything"></button>
+      </div>
+      <p class="counter" id="export-info"></p>
+    </article>
+
+  </section>
+
+  <section class="panel saved-panel" aria-labelledby="saved-heading">
+    <div class="card-head">
+      <h2 id="saved-heading" data-ar="أفكار محفوظة" data-en="Saved ideas"></h2>
+      <button id="saved-clear" class="ghost small" type="button" data-ar="حذف الكل" data-en="Delete all"></button>
+    </div>
+    <p class="card-note" data-ar="كل فكرة تُنشئها تُحفظ في متصفحك وحده (تخزين محلي). لا مزامنة ولا حساب. اضغط «استرجاع» لتعود إلى فكرة سابقة، أو «حذف» لإزالتها." data-en="Every idea you generate is saved in this browser only (local storage). No sync, no account. Press Restore to reopen an earlier idea, or Delete to remove it."></p>
+    <ul class="saved-list" id="saved-list"></ul>
+    <p class="empty" id="saved-empty" data-ar="لا توجد أفكار محفوظة بعد." data-en="No saved ideas yet."></p>
   </section>
 
 </main>

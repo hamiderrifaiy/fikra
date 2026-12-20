@@ -335,3 +335,108 @@ html[dir="rtl"] .output { direction: rtl; text-align: start; }
   .header-inner { padding-block: 14px; }
   .brand-text h1 { font-size: 21px; }
 }
+
+/* ---------- الإصدار 2 ---------- */
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.field-hint {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.chapter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.chapter-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.chapter-time {
+  font-family: ui-monospace, SFMono-Regular, "Segoe UI Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  direction: ltr;
+  unicode-bidi: isolate;
+  flex: 0 0 auto;
+  min-width: 58px;
+}
+
+.chapter-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+.mini-head {
+  margin: 14px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.thumb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.thumb-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.thumb-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+
+.saved-panel { margin-block-start: 0; }
+
+.saved-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+.saved-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.saved-text { display: grid; gap: 2px; min-width: 0; }
+.saved-idea { font-weight: 600; overflow-wrap: anywhere; }
+.saved-meta { font-size: 12.5px; color: var(--ink-soft); }
+.saved-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+
+.copy.danger:hover { border-color: var(--accent); color: var(--accent); }
+
+.empty { margin: 4px 0 0; font-size: 14px; color: var(--ink-soft); }
+
+.export-card .actions { margin-block-start: 4px; }
+.export-card .counter { margin-block-start: 10px; }
+
+@media (max-width: 760px) {
+  .grid-3 { grid-template-columns: 1fr; }
+  .saved-item { flex-wrap: wrap; }
+}
